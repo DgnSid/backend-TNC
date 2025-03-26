@@ -13,6 +13,12 @@ require('dotenv').config();
 
 const app = express();
 const PORT = 5000;
+const fs = require('fs');
+
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
 
 // Middleware
 app.use(bodyParser.json());
