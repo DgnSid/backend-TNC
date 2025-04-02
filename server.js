@@ -18,6 +18,9 @@ const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
+app.get("/", (req, res) => {
+    res.send("Backend TNC fonctionne !");
+});
 
 // Middleware
 app.use(bodyParser.json());
