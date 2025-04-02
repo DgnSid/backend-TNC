@@ -11,7 +11,7 @@ const crypto = require('crypto');
 require('dotenv').config();
 
 const app = express();
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 const fs = require('fs');
 
 const uploadDir = path.join(__dirname, 'uploads');
