@@ -14,6 +14,11 @@ require('dotenv').config();
 const app = express();
 const PORT = 5000;
 
+app.get('/', (req, res) => {
+    res.send('✅ Backend fonctionne correctement !');
+});
+
+
 // Configuration de Cloudinary
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
