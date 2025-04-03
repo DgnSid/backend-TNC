@@ -8,26 +8,24 @@ const multer = require('multer');
 const path = require('path');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
+const cloudinary = require('cloudinary').v2;
 require('dotenv').config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
-const fs = require('fs');
+const PORT = 5000;
 
-const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-app.get("/", (req, res) => {
-    res.send("Backend TNC fonctionne !");
+// Configuration de Cloudinary
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
 // Middleware
 app.use(bodyParser.json());
 app.use(cors());
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Connect to MongoDB
+// Connexion à MongoDB
 mongoose.connect('mongodb+srv://Nova:Xz3VtOH13ZDc8jsS@cluster0concours.tvjla.mongodb.net/TechNovaChallenge', {
   useNewUrlParser: true,
   useUnifiedTopology: true,
@@ -37,19 +35,11 @@ const db = mongoose.connection;
 db.on('error', console.error.bind(console, 'MongoDB connection error:'));
 db.once('open', () => console.log('Connected to MongoDB'));
 
-// Multer setup
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, 'uploads/');
-  },
-  filename: (req, file, cb) => {
-    cb(null, `${Date.now()}-${file.originalname}`);
-  },
-});
-
+// Configuration Multer (stockage en mémoire)
+const storage = multer.memoryStorage();
 const upload = multer({ storage });
 
-// User Schema
+// Schéma Utilisateur
 const userSchema = new mongoose.Schema({
   teamName: { type: String, required: true },
   member1: {
@@ -73,7 +63,7 @@ const userSchema = new mongoose.Schema({
 
 const User = mongoose.model('User', userSchema);
 
-// Submission Schema
+// Schéma Soumission
 const submissionSchema = new mongoose.Schema({
   teamName: { type: String, required: true },
   projectTitle: { type: String, required: true },
@@ -86,7 +76,7 @@ const submissionSchema = new mongoose.Schema({
 
 const Submission = mongoose.model('Submission', submissionSchema);
 
-// Authentication middleware
+// Middleware d'authentification
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -100,6 +90,37 @@ const authenticateToken = (req, res, next) => {
   });
 };
 
+// Fonction d'upload vers Cloudinary
+const uploadToCloudinary = async (fileBuffer, folderName) => {
+  try {
+    // Sanitize le nom du dossier
+    const sanitizedFolder = `${folderName.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase()}`;
+
+    // Configuration avec signature générée par le SDK
+    return await cloudinary.uploader.upload(
+      `data:application/octet-stream;base64,${fileBuffer.toString('base64')}`,
+      {
+        folder: sanitizedFolder,
+        resource_type: 'auto',
+        timestamp: Math.round(Date.now() / 1000),
+        unique_filename: true,
+        overwrite: false
+      }
+    );
+  } catch (error) {
+    console.error('Erreur Cloudinary complète:', error);
+    throw new Error('Échec de l\'upload Cloudinary');
+  }
+};
+
+// Vérification de la configuration Cloudinary
+console.log('Configuration Cloudinary:');
+console.log({
+  cloud: process.env.CLOUDINARY_CLOUD_NAME,
+  key: process.env.CLOUDINARY_API_KEY?.slice(0, 4) + '...', // Affiche uniquement les 4 premiers caractères
+  secret: process.env.CLOUDINARY_API_SECRET?.slice(0, 4) + '...'
+});
+
 // Routes
 app.post('/api/register', upload.fields([
   { name: 'member1IdCard', maxCount: 1 },
@@ -111,6 +132,23 @@ app.post('/api/register', upload.fields([
     const { teamName, member1FullName, member1Phone, member1Email, 
             member2FullName, member2Phone, member2Email, password } = req.body;
     
+    // Upload des fichiers vers Cloudinary
+    const uploadFile = async (file, folder) => {
+      return file ? await uploadToCloudinary(file.buffer, folder) : null;
+    };
+
+    const [
+      member1IdCard,
+      member1ValidationForm,
+      member2IdCard,
+      member2ValidationForm
+    ] = await Promise.all([
+      uploadFile(req.files.member1IdCard?.[0], teamName),
+      uploadFile(req.files.member1ValidationForm?.[0], teamName),
+      uploadFile(req.files.member2IdCard?.[0], teamName),
+      uploadFile(req.files.member2ValidationForm?.[0], teamName)
+    ]);
+
     const hashedPassword = await bcrypt.hash(password, 10);
     
     const newUser = new User({
@@ -120,15 +158,15 @@ app.post('/api/register', upload.fields([
         fullName: member1FullName,
         email: member1Email,
         phone: member1Phone,
-        idCard: req.files.member1IdCard?.[0]?.path,
-        validationForm: req.files.member1ValidationForm?.[0]?.path,
+        idCard: member1IdCard?.secure_url,
+        validationForm: member1ValidationForm?.secure_url,
       },
       member2: {
         fullName: member2FullName,
         email: member2Email,
         phone: member2Phone,
-        idCard: req.files.member2IdCard?.[0]?.path,
-        validationForm: req.files.member2ValidationForm?.[0]?.path,
+        idCard: member2IdCard?.secure_url,
+        validationForm: member2ValidationForm?.secure_url,
       },
     });
 
@@ -160,33 +198,35 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// Submission endpoint
 app.post('/api/submit', authenticateToken, upload.single('presentationFile'), async (req, res) => {
   try {
     const { projectTitle, summary, plan, budget } = req.body;
-    const presentationFile = req.file?.path;
 
-    if (!projectTitle || !summary || !plan || !budget || !presentationFile) {
-      return res.status(400).json({ error: 'Tous les champs sont requis.' });
+    if (!req.file) {
+      return res.status(400).json({ error: 'Fichier de présentation manquant' });
     }
 
+    // Création du dossier au nom de l'équipe et upload sur Cloudinary
+    const folderName = `${req.user.teamName}`;
+    const presentation = await uploadToCloudinary(req.file.buffer, folderName);
+
     const newSubmission = new Submission({
-      teamName: req.user.teamName, // Associer la soumission à l'équipe connectée
+      teamName: req.user.teamName,
       projectTitle,
       summary,
       plan,
       budget,
-      presentationFile,
+      presentationFile: presentation.secure_url, // URL Cloudinary
     });
 
     await newSubmission.save();
-
-    res.status(201).json({ message: 'Soumission réussie !' });
+    res.status(201).json({ message: 'Soumission réussie !', fileUrl: presentation.secure_url });
   } catch (err) {
     console.error('Erreur lors de la soumission:', err);
     res.status(500).json({ error: 'Erreur lors de la soumission du projet.' });
   }
 });
+
 
 // Endpoint pour vérifier l'existence d'une soumission
 app.get('/api/check-submission', authenticateToken, async (req, res) => {
@@ -233,7 +273,7 @@ app.post('/api/reset-password', async (req, res) => {
       subject: 'Réinitialisation de votre mot de passe',
       html: `<p>Vous avez demandé une réinitialisation de votre mot de passe.</p>
              <p>Cliquez sur le lien ci-dessous pour définir un nouveau mot de passe :</p>
-             <a href="/reset/${resetToken}">Réinitialiser le mot de passe</a>`,
+             <a href="https://technovachallenge.com/reset/${resetToken}">Réinitialiser le mot de passe</a>`,
     };
 
     await transporter.sendMail(mailOptions);
