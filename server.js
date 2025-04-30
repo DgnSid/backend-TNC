@@ -335,7 +335,6 @@ app.post('/api/reset/:token', async (req, res) => {
 // Ajouter le nouveau schéma Media
 const mediaSubmissionSchema = new mongoose.Schema({
   teamName: { type: String, required: true },
-  photos: [{ type: String, required: true }], // Tableau de liens Cloudinary
   fiche: { type: String, required: true }, // Tableau de liens Cloudinary
   video: { type: String, required: true },
   submissionDate: { type: Date, default: Date.now }
@@ -346,8 +345,6 @@ const MediaSubmission = mongoose.model('MediaSubmission', mediaSubmissionSchema)
 // Ajouter la nouvelle route de soumission média
 // Modifiez la configuration Multer pour inclure le nouveau fichier
 app.post('/api/submit-media', authenticateToken, upload.fields([
-  { name: 'photo1', maxCount: 1 },
-  { name: 'photo2', maxCount: 1 },
   { name: 'fiche', maxCount: 1 }, // Ajout du nouveau champ
   { name: 'video', maxCount: 1 }
 ]), async (req, res) => {
@@ -356,7 +353,7 @@ app.post('/api/submit-media', authenticateToken, upload.fields([
     const files = req.files;
 
     // Vérification des fichiers requis
-    const requiredFiles = ['photo1', 'photo2','fiche', 'video' ];
+    const requiredFiles = ['fiche', 'video' ];
     const missingFiles = requiredFiles.filter(field => !files?.[field]?.[0]);
     
     if (missingFiles.length > 0) {
@@ -384,8 +381,6 @@ app.post('/api/submit-media', authenticateToken, upload.fields([
 
     // Upload parallèle avec gestion d'erreur
     const uploads = await Promise.allSettled([
-      uploadToCloudinary(files.photo1[0], teamName, 'image'),
-      uploadToCloudinary(files.photo2[0], teamName, 'image'),
       uploadToCloudinary(files.fiche[0], teamName, 'raw'), // PDF/DOCX
       uploadToCloudinary(files.video[0], teamName, 'video')
     ]);
@@ -397,12 +392,11 @@ app.post('/api/submit-media', authenticateToken, upload.fields([
     }
 
     // Récupération des URLs
-    const [photo1, photo2, fiche, video] = uploads.map(r => r.value.secure_url);
+    const [fiche, video] = uploads.map(r => r.value.secure_url);
 
     // Sauvegarde dans la base de données
     const mediaSubmission = new MediaSubmission({
       teamName,
-      photos: [photo1, photo2],
       fiche, // Ajout du nouveau champ
       video
     });
@@ -449,41 +443,6 @@ app.get('/api/check-media-submission', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Erreur vérification soumission média:', err);
     res.status(500).json({ error: 'Erreur vérification soumission' });
-  }
-});
-
-
-// Modifier le schéma pour suivre le total des votes
-const voteSchema = new mongoose.Schema({
-  teamName: { type: String, unique: true },
-  totalVotes: { type: Number, default: 0 },
-  members: [String],
-  projectTitle: String,
-  imageSrc: String
-});
-
-// Récupérer tous les candidats avec leurs votes
-app.get('/api/candidates', async (req, res) => {
-  try {
-    const candidates = await Vote.find();
-    res.json(candidates);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// Mettre à jour les votes
-app.post('/api/vote/:teamName', async (req, res) => {
-  const { quantity } = req.body;
-  try {
-    const updated = await Vote.findOneAndUpdate(
-      { teamName: req.params.teamName },
-      { $inc: { totalVotes: quantity } },
-      { new: true, upsert: true }
-    );
-    res.json(updated);
-  } catch (err) {
-    res.status(400).json({ message: err.message });
   }
 });
 
