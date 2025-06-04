@@ -1,8 +1,21 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+
 const app = express();
 
+// Configuration CORS
+const corsOptions = {
+  origin: [
+    'https://www.technovachallenge.com', // Votre domaine de production
+    'http://localhost:3000' // Pour le développement local
+  ],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true
+};
+
+app.use(cors(corsOptions));
 // Middleware
 app.use(cors());
 app.use(express.json());
