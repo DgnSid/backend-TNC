@@ -12,6 +12,13 @@ const cloudinary = require('cloudinary').v2;
 require('dotenv').config();
 const axios = require('axios');
 
+for (const name of ['MONGODB_URI', 'JWT_SECRET']) {
+  if (!process.env[name]) {
+    console.error(`Missing environment variable: ${name}`);
+    process.exit(1);
+  }
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -28,7 +35,7 @@ app.use(bodyParser.json());
 app.use(cors());
 
 // Connexion à MongoDB
-mongoose.connect('mongodb+srv://Nova:Xz3VtOH13ZDc8jsS@cluster0concours.tvjla.mongodb.net/TechNovaChallenge', {
+mongoose.connect(process.env.MONGODB_URI, {
   useNewUrlParser: true,
   useUnifiedTopology: true,
 });
@@ -103,7 +110,7 @@ const authenticateToken = (req, res, next) => {
 
   if (!token) return res.status(401).json({ error: 'Accès refusé. Token manquant.' });
 
-  jwt.verify(token, 'secret-key', (err, user) => {
+  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
     if (err) return res.status(403).json({ error: 'Token invalide ou expiré.' });
     req.user = user;
     next();
@@ -209,7 +216,7 @@ app.post('/api/login', async (req, res) => {
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) return res.status(401).json({ error: 'Invalid credentials' });
 
-    const token = jwt.sign({ id: user._id, teamName: user.teamName }, 'secret-key', { expiresIn: '3h' });
+    const token = jwt.sign({ id: user._id, teamName: user.teamName }, process.env.JWT_SECRET, { expiresIn: '3h' });
 
     res.json({ token });
   } catch (err) {
@@ -282,13 +289,13 @@ app.post('/api/reset-password', async (req, res) => {
     const transporter = nodemailer.createTransport({
       service: 'Gmail',
       auth: {
-        user: 'technovachallenge@gmail.com',
-        pass: 'votremotdepasse',
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_APP_PASSWORD,
       },
     });
 
     const mailOptions = {
-      from: 'technovachallenge@gmail.com',
+      from: process.env.MAIL_USER,
       to: email,
       subject: 'Réinitialisation de votre mot de passe',
       html: `<p>Vous avez demandé une réinitialisation de votre mot de passe.</p>
