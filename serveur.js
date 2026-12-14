@@ -1,6 +1,12 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+require('dotenv').config();
+
+if (!process.env.MONGODB_URI) {
+  console.error('Missing environment variable: MONGODB_URI');
+  process.exit(1);
+}
 
 const app = express();
 
@@ -16,12 +22,10 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-// Middleware
-app.use(cors());
 app.use(express.json());
 
 // Connexion à MongoDB
-mongoose.connect('mongodb+srv://Nova:Xz3VtOH13ZDc8jsS@cluster0concours.tvjla.mongodb.net/TechNovaChallenge', {
+mongoose.connect(process.env.MONGODB_URI, {
   useNewUrlParser: true,
   useUnifiedTopology: true,
 });
@@ -80,9 +84,10 @@ app.post('/api/final-selection', async (req, res) => {
     // Sauvegarder dans la base de données
     await newSelection.save();
 
+    const { password: _password, ...safeSelection } = newSelection.toObject();
     res.status(201).json({ 
       message: 'Binôme enregistré avec succès dans la sélection finale',
-      data: newSelection
+      data: safeSelection
     });
   } catch (error) {
     console.error('Erreur lors de l\'enregistrement:', error);
@@ -93,7 +98,7 @@ app.post('/api/final-selection', async (req, res) => {
 // Route pour récupérer tous les binômes sélectionnés
 app.get('/api/final-selection', async (req, res) => {
   try {
-    const allSelections = await FinalSelection.find().sort({ registeredAt: -1 });
+    const allSelections = await FinalSelection.find().select('-password').sort({ registeredAt: -1 });
     res.status(200).json(allSelections);
   } catch (error) {
     console.error('Erreur lors de la récupération:', error);
